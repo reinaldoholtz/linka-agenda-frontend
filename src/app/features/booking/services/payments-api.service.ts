@@ -14,6 +14,7 @@ export interface CreatePaymentResult {
   id: string;
   appointmentId: string;
   amount: number;
+  currency: 'EUR' | 'BRL' | null;
   paymentMethod: string;
   gateway: string;
   status: string;
