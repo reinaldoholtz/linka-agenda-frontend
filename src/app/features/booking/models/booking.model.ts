@@ -45,4 +45,5 @@ export interface PaymentConfirmation {
   time: string;
   phoneNumberChannel: string;
   startInstant: string;
+  timeZone: string;
 }
