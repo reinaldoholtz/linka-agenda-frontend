@@ -54,8 +54,9 @@
                 <label class="block text-sm font-semibold">Duração (minutos) *<input name="durationMinutes" type="number" [(ngModel)]="serviceDraft.durationMinutes" required min="1" class="mt-2 w-full rounded-xl border border-slate-300 p-3" /></label>
               }
               @if (serviceDraft.requiresPayment) {
-                <label class="block text-sm font-semibold">Preço (€) *<input name="price" type="number" [(ngModel)]="serviceDraft.price" required min="0.01" step="0.01" class="mt-2 w-full rounded-xl border border-slate-300 p-3" /></label>
+                <label class="block text-sm font-semibold">Preço *<input name="price" type="text" inputmode="decimal" [(ngModel)]="priceInput" required pattern="^(?:0|[1-9][0-9]*)(?:[,.][0-9]{1,2})?$" class="mt-2 w-full rounded-xl border border-slate-300 p-3" /></label>
               }
+              <label class="block text-sm font-semibold sm:col-span-2">Moeda *<select name="currency" [(ngModel)]="serviceDraft.currency" required class="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3"><option value="BRL">BRL — Real brasileiro (R$)</option><option value="EUR">EUR — Euro (€)</option></select></label>
             </div>
             @if (serviceDraft.requiresAppointment) {
               <fieldset class="mt-6 border-t pt-5"><legend class="text-sm font-bold">Profissionais associados</legend>
@@ -73,7 +74,7 @@
           @for (service of services; track service.id) {
             <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div class="flex items-start justify-between gap-3"><div><h3 class="text-lg font-bold">{{ service.name }}</h3><p class="mt-1 text-sm text-slate-500">{{ service.description || 'Sem descrição' }}</p></div><span class="rounded-full px-3 py-1 text-xs font-bold" [class.bg-emerald-100]="service.active" [class.text-emerald-800]="service.active" [class.bg-slate-200]="!service.active">{{ service.active ? 'Ativo' : 'Inativo' }}</span></div>
-              <div class="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-700"><span class="rounded-lg bg-slate-100 px-3 py-2">{{ service.requiresAppointment ? (service.durationMinutes + ' min') : 'Sem agendamento' }}</span><span class="rounded-lg bg-slate-100 px-3 py-2">{{ service.requiresPayment ? (service.price | currency:'EUR') : 'Gratuito' }}</span><span class="rounded-lg bg-slate-100 px-3 py-2">{{ service.locationType || 'Sem modalidade' }}</span></div>
+              <div class="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-700"><span class="rounded-lg bg-slate-100 px-3 py-2">{{ service.requiresAppointment ? (service.durationMinutes + ' min') : 'Sem agendamento' }}</span><span class="rounded-lg bg-slate-100 px-3 py-2">{{ service.requiresPayment ? (formatPrice(service.price) + ' ' + service.currency) : 'Gratuito' }}</span><span class="rounded-lg bg-slate-100 px-3 py-2">{{ service.locationType || 'Sem modalidade' }}</span></div>
               <p class="mt-4 text-sm text-slate-600">{{ service.professionalIds.length }} profissional(is) associado(s)</p>
               <div class="mt-5 flex flex-wrap gap-4 border-t pt-4 text-sm font-semibold"><button type="button" (click)="editService(service)" class="text-sky-700">Editar</button><button type="button" [disabled]="busy" (click)="toggleServiceActive(service)" class="text-sky-700">{{ service.active ? 'Desativar' : 'Ativar' }}</button><button type="button" [disabled]="busy" (click)="deleteService(service)" class="text-red-700">Excluir</button></div>
             </article>
@@ -171,7 +172,7 @@
       }
 
       @if (tab === 'agent') {
-        <div class="mb-5"><h2 class="text-xl font-bold">Configurações do Agente de IA</h2><p class="text-sm text-slate-600">Credencial individual e prazo do checkout deste tenant.</p></div>
+        <div class="mb-5"><h2 class="text-xl font-bold">Configurações do Agente de IA</h2><p class="text-sm text-slate-600">Credencial individual deste tenant.</p></div>
         <div class="grid gap-5 lg:grid-cols-2">
           <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <h3 class="text-lg font-bold">Senha de acesso</h3>
@@ -181,11 +182,6 @@
               @if (tenant?.agentSecretConfigured) { <button type="button" [disabled]="busy" (click)="revokeSecret()" class="rounded-xl border border-red-300 px-5 py-3 font-semibold text-red-700 disabled:opacity-50">Revogar senha</button> }
             </div>
             @if (oneTimeSecret) { <div class="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4"><p class="text-sm font-bold text-amber-900">Copie agora. Esta senha aparece somente uma vez.</p><textarea [value]="oneTimeSecret" readonly rows="2" aria-label="Senha recém-gerada" class="mt-3 w-full resize-none break-all rounded-lg border border-amber-300 bg-white p-3 font-mono text-sm"></textarea><button type="button" (click)="copySecret()" class="mt-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Copiar senha</button></div> }
-          </section>
-          <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h3 class="text-lg font-bold">Expiração do link de pagamento</h3>
-            <p class="mt-2 text-sm text-slate-600">Padrão: 30 minutos. Intervalo permitido: 30 a 1440 minutos.</p>
-            <form #settingsForm="ngForm" (ngSubmit)="saveAgentSettings(settingsForm)" class="mt-5"><label class="block text-sm font-semibold">Minutos<input name="expiryMinutes" type="number" [(ngModel)]="expiryMinutes" required min="30" max="1440" class="mt-2 w-full rounded-xl border border-slate-300 p-3" /></label><button type="submit" [disabled]="busy" class="mt-4 rounded-xl bg-sky-700 px-5 py-3 font-semibold text-white disabled:opacity-50">{{ busy ? 'Salvando...' : 'Salvar prazo' }}</button></form>
           </section>
         </div>
       }

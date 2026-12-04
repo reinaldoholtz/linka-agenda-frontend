@@ -22,9 +22,11 @@ export interface TenantConfig {
   paymentRequired: boolean;
   apiBearerLinkaConfigured: boolean;
   stripeApiKeyConfigured: boolean;
+  stripeAccountId: string | null;
   stripeWebhookSecretConfigured: boolean;
   agentSecretConfigured: boolean;
   paymentLinkExpirationMinutes: number;
+  availabilityDaysAhead: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -38,8 +40,11 @@ export interface TenantConfigInput {
   apiIdLinka: string;
   googleAuthMode: 'SERVICE_ACCOUNT' | 'OAUTH_LINKA';
   paymentRequired: boolean;
+  availabilityDaysAhead: number;
+  paymentLinkExpirationMinutes: number;
   apiBearerLinka?: string;
   stripeApiKey?: string;
+  stripeAccountId?: string;
   stripeWebhookSecret?: string;
 }
 
@@ -144,11 +149,6 @@ export class AdminApiService {
 
   deleteProfessional(tenantId: string, id: number): Observable<void> {
     return this.write<void>('DELETE', `/tenants/${encodeURIComponent(tenantId)}/professionals/${id}`);
-  }
-
-  updateAgentSettings(tenantId: string, minutes: number): Observable<ApiEnvelope<TenantConfig>> {
-    return this.write<ApiEnvelope<TenantConfig>>('PUT',
-      `/tenants/${encodeURIComponent(tenantId)}/agent-settings`, { paymentLinkExpirationMinutes: minutes });
   }
 
   generateAgentSecret(tenantId: string): Observable<ApiEnvelope<{ secret: string }>> {

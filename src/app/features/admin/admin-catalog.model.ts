@@ -6,6 +6,7 @@ export interface AdminService {
   durationMinutes: number | null;
   locationType: string | null;
   price: number;
+  currency: 'BRL' | 'EUR';
   requiresAppointment: boolean;
   requiresPayment: boolean;
   active: boolean;

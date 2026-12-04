@@ -61,16 +61,20 @@ import { AdminApiService, TenantConfig, TenantConfigInput, TenantPage } from './
               @if (mode !== 'view') { <label class="field">API Bearer Linka<input formControlName="apiBearerLinka" type="password" autocomplete="new-password" class="input" /><span class="hint">{{ selected?.apiBearerLinkaConfigured ? 'Configurado. Deixe vazio para manter.' : 'Não configurado' }}</span></label> }
               @else { <p class="field">API Bearer Linka<span class="hint">{{ selected?.apiBearerLinkaConfigured ? 'Configurado' : 'Não configurado' }}</span></p> }
             </div></section>
-            <section class="card"><h3 class="section-title">Google Calendar</h3><label class="field">Modo de autenticação *<select formControlName="googleAuthMode" class="input" [attr.disabled]="mode === 'view' ? true : null"><option value="SERVICE_ACCOUNT">SERVICE_ACCOUNT</option><option value="OAUTH_LINKA">OAUTH_LINKA</option></select></label></section>
+            <section class="card"><h3 class="section-title">Google Calendar</h3><label class="field">Modo de autenticação *<select formControlName="googleAuthMode" class="input" [attr.disabled]="mode === 'view' ? true : null"><option value="SERVICE_ACCOUNT">SERVICE_ACCOUNT</option><option value="OAUTH_LINKA">OAUTH_LINKA</option></select></label>
+              <label class="field mt-5">Disponibilidade futura (dias) *<input formControlName="availabilityDaysAhead" type="number" step="1" min="1" max="365" [readOnly]="mode === 'view'" class="input" /><span class="hint">Quantidade de dias, incluindo hoje, em que o cliente poderá consultar horários e realizar agendamentos.</span></label>
+            </section>
             <section class="card"><h3 class="section-title">Pagamento</h3>
               <label class="mb-5 flex items-center gap-3 font-semibold"><input type="checkbox" formControlName="paymentRequired" [attr.disabled]="mode === 'view' ? true : null" class="h-5 w-5 accent-sky-700" /> Pagamento obrigatório</label>
               <label class="field">Gateway *<select formControlName="tenantGateway" class="input" [attr.disabled]="mode === 'view' ? true : null"><option value="STRIPE">STRIPE</option><option value="ASAAS">ASAAS</option></select></label>
+              <label class="field mt-5">Validade do link de pagamento (minutos){{ form.controls.paymentRequired.value ? ' *' : '' }}<input formControlName="paymentLinkExpirationMinutes" type="number" step="1" min="30" max="1440" [readOnly]="mode === 'view'" class="input" /><span class="hint">Tempo disponível para o cliente realizar o pagamento após a geração do link.</span></label>
               @if (form.controls.paymentRequired.value && form.controls.tenantGateway.value === 'STRIPE') {
                 <div class="mt-5 grid gap-5 sm:grid-cols-2">
                   @if (mode !== 'view') {
+                    <label class="field">Stripe Account ID<input formControlName="stripeAccountId" placeholder="acct_..." maxlength="255" class="input" /><span class="hint">Identificador da conta associada à Stripe API Key.</span></label>
                     <label class="field">Stripe API Key<input formControlName="stripeApiKey" type="password" autocomplete="new-password" class="input" /><span class="hint">{{ selected?.stripeApiKeyConfigured ? 'Configurada. Deixe vazio para manter.' : 'Não configurada' }}</span></label>
                     <label class="field">Stripe Webhook Secret<input formControlName="stripeWebhookSecret" type="password" autocomplete="new-password" class="input" /><span class="hint">{{ selected?.stripeWebhookSecretConfigured ? 'Configurado. Deixe vazio para manter.' : 'Não configurado' }}</span></label>
-                  } @else { <p class="field">Stripe API Key<span class="hint">{{ selected?.stripeApiKeyConfigured ? 'Configurada' : 'Não configurada' }}</span></p><p class="field">Stripe Webhook Secret<span class="hint">{{ selected?.stripeWebhookSecretConfigured ? 'Configurado' : 'Não configurado' }}</span></p> }
+                  } @else { <p class="field">Stripe Account ID<span class="hint">{{ selected?.stripeAccountId || 'Não configurado' }}</span></p><p class="field">Stripe API Key<span class="hint">{{ selected?.stripeApiKeyConfigured ? 'Configurada' : 'Não configurada' }}</span></p><p class="field">Stripe Webhook Secret<span class="hint">{{ selected?.stripeWebhookSecretConfigured ? 'Configurado' : 'Não configurado' }}</span></p> }
                 </div>
               }
             </section>
@@ -107,10 +111,20 @@ export class TenantAdminComponent implements OnInit {
     timeZone: ['Europe/Lisbon', Validators.required], phoneNumberChannel: [''],
     apiIdLinka: [''], apiBearerLinka: [''],
     googleAuthMode: ['SERVICE_ACCOUNT' as 'SERVICE_ACCOUNT' | 'OAUTH_LINKA', Validators.required],
-    paymentRequired: [true], stripeApiKey: [''], stripeWebhookSecret: [''],
+    availabilityDaysAhead: [30, [Validators.required, Validators.min(1), Validators.max(365), Validators.pattern(/^\d+$/)]],
+    paymentLinkExpirationMinutes: [30, [Validators.required, Validators.min(30), Validators.max(1440), Validators.pattern(/^\d+$/)]],
+    paymentRequired: [true], stripeAccountId: ['', [Validators.pattern(/^acct_[A-Za-z0-9]+$/), Validators.maxLength(255)]], stripeApiKey: [''], stripeWebhookSecret: [''],
   });
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    this.form.controls.paymentRequired.valueChanges.subscribe(required => {
+      this.form.controls.paymentLinkExpirationMinutes.setValidators([
+        ...(required ? [Validators.required] : []), Validators.min(30), Validators.max(1440), Validators.pattern(/^\d+$/),
+      ]);
+      this.form.controls.paymentLinkExpirationMinutes.updateValueAndValidity({ emitEvent: false });
+    });
+    this.load();
+  }
   load(): void {
     this.api.list(this.search, this.pageNumber).subscribe({
       next: ({ data }) => { this.page = data; this.error = ''; },
@@ -125,7 +139,8 @@ export class TenantAdminComponent implements OnInit {
     this.selected = null; this.error = ''; this.notice = '';
     this.form.reset({ tenantName: '', tenantId: '', tenantGateway: 'STRIPE', timeZone: 'Europe/Lisbon',
       phoneNumberChannel: '', apiIdLinka: '', apiBearerLinka: '', googleAuthMode: 'SERVICE_ACCOUNT',
-      paymentRequired: true, stripeApiKey: '', stripeWebhookSecret: '' });
+      availabilityDaysAhead: 30, paymentLinkExpirationMinutes: 30,
+      paymentRequired: true, stripeAccountId: '', stripeApiKey: '', stripeWebhookSecret: '' });
     this.mode = 'new';
   }
   open(id: string, mode: 'view' | 'edit'): void {
@@ -137,18 +152,27 @@ export class TenantAdminComponent implements OnInit {
           tenantGateway: data.tenantGateway, timeZone: data.timeZone,
           phoneNumberChannel: data.phoneNumberChannel ?? '', apiIdLinka: data.apiIdLinka ?? '',
           apiBearerLinka: '', googleAuthMode: data.googleAuthMode, paymentRequired: data.paymentRequired,
-          stripeApiKey: '', stripeWebhookSecret: '' });
+          availabilityDaysAhead: data.availabilityDaysAhead,
+          paymentLinkExpirationMinutes: data.paymentLinkExpirationMinutes,
+          stripeAccountId: data.stripeAccountId ?? '', stripeApiKey: '', stripeWebhookSecret: '' });
         this.mode = mode;
       }, error: (err: HttpErrorResponse) => this.handleError(err),
     });
   }
   save(): void {
     if (this.form.invalid) { this.form.markAllAsTouched(); this.error = 'Preencha campos obrigatórios.'; return; }
-    const value = this.form.getRawValue() as TenantConfigInput;
+    const raw = this.form.getRawValue();
+    const value: TenantConfigInput = { ...raw,
+      stripeAccountId: raw.stripeAccountId.trim() || undefined };
     if (value.paymentRequired && value.tenantGateway === 'STRIPE' &&
         ((!value.stripeApiKey && !this.selected?.stripeApiKeyConfigured) ||
          (!value.stripeWebhookSecret && !this.selected?.stripeWebhookSecretConfigured))) {
       this.error = 'Informe Stripe API Key e Stripe Webhook Secret.'; return;
+    }
+    if (this.selected?.stripeAccountId && value.stripeAccountId?.trim()
+        && value.stripeAccountId.trim() !== this.selected.stripeAccountId
+        && !value.stripeWebhookSecret?.trim()) {
+      this.error = 'Troca de conta Stripe exige novo Stripe Webhook Secret.'; return;
     }
     this.busy = true; this.error = '';
     const request = this.mode === 'new' ? this.api.create(value) : this.api.update(this.selected!.tenantId, value);

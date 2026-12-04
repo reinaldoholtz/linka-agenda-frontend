@@ -52,12 +52,12 @@ export class CatalogAdminComponent implements OnInit {
   serviceFormVisible = false;
   professionalFormVisible = false;
   serviceDraft: AdminServiceInput = this.newServiceDraft();
+  priceInput = '0';
   professionalDraft: AdminProfessionalInput = this.newProfessionalDraft();
   weeklyDays: WeeklyDayDraft[] = this.emptyWeeklyDays();
   googleAccounts: GoogleAccountOption[] = [];
   loadingGoogleAccounts = false;
   googleAccountsError = '';
-  expiryMinutes = 30;
   oneTimeSecret = '';
 
   ngOnInit(): void { this.reload(); }
@@ -73,7 +73,6 @@ export class CatalogAdminComponent implements OnInit {
         this.tenant = tenant.data;
         this.services = services.data;
         this.professionals = professionals.data;
-        this.expiryMinutes = tenant.data.paymentLinkExpirationMinutes;
         this.loading = false;
       },
       error: (error: HttpErrorResponse) => { this.loading = false; this.handleError(error); },
@@ -92,6 +91,7 @@ export class CatalogAdminComponent implements OnInit {
   newService(): void {
     this.editingServiceId = null;
     this.serviceDraft = this.newServiceDraft();
+    this.priceInput = '0';
     this.serviceFormVisible = true;
     this.error = '';
   }
@@ -99,11 +99,12 @@ export class CatalogAdminComponent implements OnInit {
   editService(service: AdminService): void {
     this.editingServiceId = service.id;
     this.serviceDraft = {
-      name: service.name, description: service.description, price: service.price,
+      name: service.name, description: service.description, price: service.price, currency: service.currency,
       durationMinutes: service.durationMinutes, locationType: service.locationType,
       requiresAppointment: service.requiresAppointment, requiresPayment: service.requiresPayment,
       active: service.active, professionalIds: [...service.professionalIds],
     };
+    this.priceInput = service.price.toFixed(2).replace('.', ',');
     this.serviceFormVisible = true;
     this.error = '';
   }
@@ -114,11 +115,18 @@ export class CatalogAdminComponent implements OnInit {
       return;
     }
     const draft = this.serviceDraft;
+    const priceText = this.priceInput.trim();
+    const priceValid = /^(?:0|[1-9][0-9]*)(?:[,.][0-9]{1,2})?$/.test(priceText);
+    if (draft.requiresPayment && !priceValid) {
+      this.error = 'Informe preço não negativo com até duas casas decimais.';
+      return;
+    }
+    const price = draft.requiresPayment ? Number(priceText.replace(',', '.')) : 0;
     if (draft.requiresAppointment && (!draft.durationMinutes || draft.durationMinutes < 1)) {
       this.error = 'Informe duração maior que zero.';
       return;
     }
-    if (draft.requiresPayment && Number(draft.price) <= 0) {
+    if (draft.requiresPayment && price <= 0) {
       this.error = 'Informe preço maior que zero.';
       return;
     }
@@ -128,7 +136,7 @@ export class CatalogAdminComponent implements OnInit {
       description: draft.description?.trim() || null,
       durationMinutes: draft.requiresAppointment ? Number(draft.durationMinutes) : null,
       locationType: draft.locationType || null,
-      price: draft.requiresPayment ? Number(draft.price) : 0,
+      price,
       professionalIds: draft.requiresAppointment ? [...draft.professionalIds] : [] };
     const request = this.editingServiceId === null
       ? this.api.createService(this.tenantId, payload)
@@ -330,19 +338,14 @@ export class CatalogAdminComponent implements OnInit {
   }
 
   paymentRequirementChanged(): void {
-    if (!this.serviceDraft.requiresPayment) this.serviceDraft.price = 0;
+    if (!this.serviceDraft.requiresPayment) {
+      this.serviceDraft.price = 0;
+      this.priceInput = '0';
+    }
   }
 
-  saveAgentSettings(form: NgForm): void {
-    if (form.invalid || this.expiryMinutes < 30 || this.expiryMinutes > 1440) {
-      this.error = 'Expiração deve estar entre 30 e 1440 minutos.';
-      return;
-    }
-    this.busy = true;
-    this.api.updateAgentSettings(this.tenantId, Number(this.expiryMinutes)).subscribe({
-      next: ({ data }) => { this.busy = false; this.tenant = data; this.notice = 'Expiração atualizada.'; this.error = ''; },
-      error: (error: HttpErrorResponse) => { this.busy = false; this.handleError(error); },
-    });
+  formatPrice(price: number): string {
+    return new Intl.NumberFormat('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(price);
   }
 
   generateSecret(): void {
@@ -396,7 +399,7 @@ export class CatalogAdminComponent implements OnInit {
 
   private newServiceDraft(): AdminServiceInput {
     return { name: '', description: null, durationMinutes: 30, locationType: 'ONLINE',
-      price: 0, requiresAppointment: true, requiresPayment: false, active: true,
+      price: 0, currency: 'EUR', requiresAppointment: true, requiresPayment: false, active: true,
       professionalIds: [] };
   }
 

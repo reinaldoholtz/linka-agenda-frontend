@@ -13,6 +13,7 @@ interface PaymentConfirmation {
   time: string;
   phoneNumberChannel: string;
   startInstant: string;
+  timeZone: string;
 }
 
 @Component({
@@ -119,18 +120,12 @@ interface PaymentConfirmation {
             <dd class="text-right font-medium">
               {{ confirmation.professional }}
             </dd>
-            <dt class="text-slate-500">
-              Data
-            </dt>
-            <dd class="text-right font-medium">
-              {{ formatDate(confirmation.startInstant ? localDate(confirmation.startInstant) : confirmation.date) }}
-            </dd>
-            <dt class="text-slate-500">
-              Horário
-            </dt>
-            <dd class="text-right font-medium">
-              {{ confirmation.startInstant ? localTime(confirmation.startInstant) : formatTime(confirmation.time) }}
-            </dd>
+            <dt class="text-slate-500">Horário da consulta</dt>
+            <dd class="text-right font-medium">{{ officialSchedule }}</dd>
+            @if (showLocalSchedule) {
+              <dt class="text-slate-500">Seu horário local</dt>
+              <dd class="text-right font-medium">{{ localSchedule }}</dd>
+            }
           </dl>
         </div>
 
@@ -183,7 +178,7 @@ export class ConfirmationComponent implements OnInit {
 
           this.loading = false;
 
-          if (!response.success || !response.data) {
+          if (!response.success || !response.data?.paid) {
 
             this.errorMessage =
               response.message ??
@@ -240,20 +235,52 @@ export class ConfirmationComponent implements OnInit {
     return time.substring(0, 5);
   }
 
-  localDate(instant: string): string {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      year: 'numeric', month: '2-digit', day: '2-digit',
-    }).formatToParts(new Date(instant));
-    const part = (type: string) => parts.find(item => item.type === type)!.value;
-    return `${part('year')}-${part('month')}-${part('day')}`;
+  browserTimeZone(): string {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   }
 
-  localTime(instant: string): string {
-    return new Intl.DateTimeFormat('pt-BR', {
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  private formatZoned(instant: string, zone: string): string {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    }).format(new Date(instant));
+    }).formatToParts(new Date(instant));
+    const part = (type: string) => parts.find(item => item.type === type)!.value;
+    return `${part('day')}/${part('month')}/${part('year')}, ${part('hour')}:${part('minute')}`;
+  }
+
+  private zoneLabel(zone: string): string {
+    switch (zone) {
+      case 'America/Sao_Paulo': return 'horário de Brasília';
+      case 'Europe/Lisbon': return 'horário de Portugal (continental)';
+      case 'Europe/Paris': return 'horário da França (metropolitana)';
+      default: return new Intl.DateTimeFormat('pt-BR', {
+        timeZone: zone,
+        timeZoneName: 'longGeneric',
+      }).formatToParts(new Date(this.confirmation?.startInstant ?? Date.now()))
+        .find(part => part.type === 'timeZoneName')!.value;
+    }
+  }
+
+  get officialSchedule(): string {
+    if (!this.confirmation) return '';
+    const { startInstant, timeZone, date, time } = this.confirmation;
+    const formatted = startInstant && timeZone
+      ? this.formatZoned(startInstant, timeZone)
+      : `${this.formatDate(date)}, ${this.formatTime(time)}`;
+    return timeZone ? `${formatted} — ${this.zoneLabel(timeZone)}` : formatted;
+  }
+
+  get showLocalSchedule(): boolean {
+    return !!(this.confirmation?.startInstant && this.confirmation.timeZone
+      && this.formatZoned(this.confirmation.startInstant, this.confirmation.timeZone)
+        !== this.formatZoned(this.confirmation.startInstant, this.browserTimeZone()));
+  }
+
+  get localSchedule(): string {
+    if (!this.confirmation?.startInstant) return '';
+    const zone = this.browserTimeZone();
+    return `${this.formatZoned(this.confirmation.startInstant, zone)} — ${this.zoneLabel(zone)}`;
   }
 
   get whatsAppUrl(): string {
