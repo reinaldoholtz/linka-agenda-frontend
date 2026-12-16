@@ -1,20 +1,11 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
+import { Subscription, TimeoutError } from 'rxjs';
 
 import { PageCardComponent } from '../../shared/components/page-card.component';
 import { PaymentsApiService } from '../../features/booking/services/payments-api.service';
-
-interface PaymentConfirmation {
-  paid: boolean;
-  paymentStatus: string;
-  service: string;
-  professional: string;
-  date: string;
-  time: string;
-  phoneNumberChannel: string;
-  startInstant: string;
-  timeZone: string;
-}
+import { PaymentConfirmation } from '../../features/booking/models/booking.model';
+import { environment } from '../../../environments/environment';
 
 @Component({
   selector: 'app-confirmation',
@@ -43,6 +34,19 @@ interface PaymentConfirmation {
 
         </div>
 
+      } @else if (pending) {
+        <div class="flex flex-col items-center gap-4 text-center">
+          <div class="flex h-14 w-14 items-center justify-center rounded-full bg-slate-50 text-xl text-slate-500">...</div>
+          <h1 class="text-lg font-semibold text-slate-900">Confirmação pendente</h1>
+          <p class="text-sm text-slate-500">{{ pendingMessage }}</p>
+        </div>
+
+      } @else if (unverified) {
+        <div class="flex flex-col items-center gap-4 text-center">
+          <h1 class="text-lg font-semibold text-slate-900">Pagamento ainda não verificado</h1>
+          <p class="text-sm text-slate-500">Não conseguimos verificar o pagamento agora. Se você concluiu o checkout, aguarde a confirmação pelo WhatsApp.</p>
+        </div>
+
       } @else if (errorMessage) {
 
         <div class="flex flex-col items-center gap-4 text-center">
@@ -54,7 +58,7 @@ interface PaymentConfirmation {
           </div>
 
           <h1 class="text-lg font-semibold text-slate-900">
-            Não foi possível confirmar o pagamento
+            {{ receivedPayment ? 'Não foi possível verificar a confirmação' : 'Não foi possível confirmar o pagamento' }}
           </h1>
 
           <p class="text-sm text-slate-500">
@@ -73,9 +77,10 @@ interface PaymentConfirmation {
           </div>
 
           <h1 class="text-lg font-semibold text-slate-900">
-            Pagamento realizado!
+            {{ confirmation.hasAppointment ? 'Agendamento confirmado!' : 'Pagamento confirmado!' }}
           </h1>
 
+          @if (confirmation.hasAppointment) {
           <p class="text-sm text-slate-500">
             Seu pagamento foi recebido e seu agendamento foi confirmado.
             Você receberá os detalhes pelo WhatsApp.
@@ -106,7 +111,11 @@ interface PaymentConfirmation {
 
             Abrir WhatsApp
           </a>
+          } @else {
+          <p class="text-sm text-slate-500">Seu pagamento foi confirmado.</p>
+          }
 
+          @if (confirmation.hasAppointment) {
           <dl class="mt-2 grid w-full grid-cols-2 gap-y-2 rounded-xl bg-slate-50 p-4 text-left text-sm">
             <dt class="text-slate-500">
               Serviço
@@ -127,6 +136,7 @@ interface PaymentConfirmation {
               <dd class="text-right font-medium">{{ localSchedule }}</dd>
             }
           </dl>
+          }
         </div>
 
       }
@@ -134,10 +144,20 @@ interface PaymentConfirmation {
     </app-page-card>
   `,
 })
-export class ConfirmationComponent implements OnInit {
+export class ConfirmationComponent implements OnInit, OnDestroy {
   loading = true;
+  pending = false;
+  receivedPayment = false;
+  hasAppointment = true;
+  timedOut = false;
+  unverified = false;
   errorMessage: string | null = null;
   confirmation: PaymentConfirmation | null = null;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+  private request: Subscription | null = null;
+  private destroyed = false;
+  private deadline = 0;
 
   constructor(
     private readonly route: ActivatedRoute,
@@ -148,8 +168,6 @@ export class ConfirmationComponent implements OnInit {
     const sessionId =
       this.route.snapshot.queryParamMap.get('session_id');
 
-    console.log('Stripe Session ID:', sessionId);
-
     if (!sessionId) {
       this.loading = false;
       this.errorMessage =
@@ -157,63 +175,108 @@ export class ConfirmationComponent implements OnInit {
 
       return;
     }
+    this.deadline = Date.now() + environment.stripeConfirmation.pollingTimeoutMs;
+    this.deadlineTimer = setTimeout(() => this.finishTimeout(), environment.stripeConfirmation.pollingTimeoutMs);
     this.confirmPayment(sessionId);
   }
 
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.stopPolling();
+  }
+
+  get pendingMessage(): string {
+    if (this.hasAppointment) {
+      return this.timedOut
+        ? 'Pagamento recebido! A confirmação do seu agendamento permanece pendente.'
+        : 'Pagamento recebido! Estamos confirmando seu agendamento. Aguarde alguns instantes.';
+    }
+    return this.timedOut
+      ? 'Pagamento recebido! A confirmação permanece pendente.'
+      : 'Pagamento recebido! Estamos finalizando a confirmação. Aguarde alguns instantes.';
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer !== null) clearTimeout(this.pollTimer);
+    if (this.deadlineTimer !== null) clearTimeout(this.deadlineTimer);
+    this.pollTimer = null;
+    this.deadlineTimer = null;
+    this.request?.unsubscribe();
+    this.request = null;
+  }
+
+  private finishTimeout(): void {
+    if (this.destroyed || this.confirmation || this.errorMessage) return;
+    this.stopPolling();
+    this.loading = false;
+    if (this.pending) this.timedOut = true;
+    else this.unverified = true;
+  }
+
+  private schedulePoll(sessionId: string): void {
+    if (Date.now() >= this.deadline) {
+      this.finishTimeout();
+      return;
+    }
+    this.pollTimer = setTimeout(() => this.confirmPayment(sessionId),
+      Math.min(environment.stripeConfirmation.pollingIntervalMs, this.deadline - Date.now()));
+  }
+
   private confirmPayment(sessionId: string): void {
-
-    this.loading = true;
-    this.errorMessage = null;
-
-    this.paymentsApi
-      .confirmStripePayment(sessionId)
-      .subscribe({
+    if (this.destroyed || this.timedOut || Date.now() >= this.deadline) {
+      this.finishTimeout();
+      return;
+    }
+    this.request = this.paymentsApi.confirmStripePayment(sessionId).subscribe({
 
         next: (response) => {
 
-          console.log(
-            'Resposta da confirmação do pagamento:',
-            response
-          );
-
           this.loading = false;
-
           if (!response.success || !response.data?.paid) {
 
             this.errorMessage =
               response.message ??
               'Não foi possível confirmar o pagamento.';
+            this.stopPolling();
 
             return;
           }
-
+          if (response.data.confirmationStatus === 'CONFIRMATION_PENDING') {
+            this.receivedPayment = true;
+            this.hasAppointment = response.data.hasAppointment;
+            this.pending = true;
+            this.schedulePoll(sessionId);
+            return;
+          }
+          if (response.data.confirmationStatus !== 'CONFIRMED') {
+            this.errorMessage = 'Estado da confirmação desconhecido.';
+            this.stopPolling();
+            return;
+          }
+          this.pending = false;
+          this.receivedPayment = true;
           this.confirmation = response.data;
-
-          console.log(
-            'Pagamento confirmado:',
-            this.confirmation
-          );
+          this.stopPolling();
         },
 
         error: (err) => {
-
-          console.error(
-            'Erro ao confirmar pagamento Stripe:',
-            err
-          );
-
+          if (err instanceof TimeoutError || [0, 429, 502, 503, 504].includes(err?.status)) {
+            this.schedulePoll(sessionId);
+            return;
+          }
           this.loading = false;
-
           this.errorMessage =
             err?.error?.message ??
             'Não foi possível confirmar o pagamento.';
+          this.pending = false;
+          this.stopPolling();
 
         }
 
       });
   }
 
-  formatDate(date: string): string {
+  formatDate(date: string | null): string {
     if (!date) {
       return '';
     }
@@ -227,7 +290,7 @@ export class ConfirmationComponent implements OnInit {
     return `${day}/${month}/${year}`;
   }
 
-  formatTime(time: string): string {
+  formatTime(time: string | null): string {
     if (!time) {
       return '';
     }
