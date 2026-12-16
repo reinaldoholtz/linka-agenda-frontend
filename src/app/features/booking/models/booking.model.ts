@@ -39,11 +39,13 @@ export interface AvailablePaymentMethodsResponse {
 export interface PaymentConfirmation {
   paid: boolean;
   paymentStatus: string;
-  service: string;
-  professional: string;
-  date: string;
-  time: string;
+  confirmationStatus: 'CONFIRMED' | 'CONFIRMATION_PENDING';
+  hasAppointment: boolean;
+  service: string | null;
+  professional: string | null;
+  date: string | null;
+  time: string | null;
   phoneNumberChannel: string;
-  startInstant: string;
+  startInstant: string | null;
   timeZone: string;
 }
